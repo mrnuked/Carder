@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name" translatable="false">Carder</string>
+    <style name="CardsTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#252321</item>
+        <item name="android:colorAccent">#EADCC6</item>
+        <item name="android:statusBarColor">#252321</item>
+        <item name="android:navigationBarColor">#252321</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

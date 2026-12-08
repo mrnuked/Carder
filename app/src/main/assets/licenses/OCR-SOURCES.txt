@@ -1,0 +1,13 @@
+Offline card recognition components
+
+Tesseract4Android standard 4.9.0, Copyright Adaptech s.r.o., Robert Pösel.
+https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0
+https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar
+SHA-256 bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a
+The AAR supplies Tesseract, Leptonica, libjpeg and libpng. Their upstream
+copyright notices and licenses are included alongside this file.
+
+Russian and English LSTM models, Tesseract tessdata_fast 4.1.0, Apache 2.0.
+https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0
+rus.traineddata SHA-256 e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225
+eng.traineddata SHA-256 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2

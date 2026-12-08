@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <application
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
+        android:icon="@mipmap/carder"
+        android:roundIcon="@mipmap/carder"
+        android:label="@string/app_name"
+        android:theme="@style/CardsTheme"
+        android:usesCleartextTraffic="false">
+        <activity android:name=".CardEditorActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CardPhotoActivity" android:exported="false" />
+        <activity android:name=".PhotoViewerActivity" android:exported="false" />
+        <activity android:name=".TransferActivity" android:exported="false" />
+        <activity android:name=".ScanActivity" android:exported="false" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

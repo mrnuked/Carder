@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repository = providers.gradleProperty('githubRepository')
+        .orElse(providers.environmentVariable('GITHUB_REPOSITORY')).getOrElse('')
+if (repository && !(repository ==~ /[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+/)) {
+    throw new GradleException('Expected githubRepository in owner/repo format')
+}
+def releasesUrl = repository ? "https://github.com/${repository}/releases/latest" : ''
+
+def releaseVersion = providers.gradleProperty('cardsVersion').getOrElse('0.4.2')
+if (!(releaseVersion ==~ /(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/)) {
+    throw new GradleException('Expected cardsVersion in X.Y.Z format (0–999 per part)')
+}
+def parts = releaseVersion.tokenize('.').collect { it.toInteger() }
+def releaseCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+if (releaseCode == 0) throw new GradleException('Choose a version above 0.0.0')
+
+def storePath = providers.environmentVariable('CARDS_KEYSTORE').getOrElse('')
+android {
+    namespace 'ru.nukedo.cards'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'ru.nukedo.cards'
+        minSdk 24
+        targetSdk 36
+        versionCode releaseCode
+        versionName releaseVersion
+        buildConfigField 'String', 'RELEASES_URL', '"' + releasesUrl + '"'
+        buildConfigField 'boolean', 'PLAY_DISTRIBUTION', 'false'
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        if (storePath) {
+            release {
+                storeFile file(storePath)
+                storePassword System.getenv('CARDS_STORE_PASSWORD')
+                keyAlias System.getenv('CARDS_KEY_ALIAS')
+                keyPassword System.getenv('CARDS_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+        }
+        release {
+            if (storePath) signingConfig signingConfigs.release
+        }
+        play {
+            initWith release
+            matchingFallbacks = ['release']
+            buildConfigField 'boolean', 'PLAY_DISTRIBUTION', 'true'
+        }
+    }
+}
+
+dependencies {
+    implementation files('libs/core-3.5.0.jar')
+    implementation files('libs/tesseract4android-4.9.0.aar')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}

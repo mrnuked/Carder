@@ -1,0 +1,13 @@
+.gradle/
+.idea/
+.test-device/
+.local/
+dist/
+/design/
+/design-qa.md
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.p12

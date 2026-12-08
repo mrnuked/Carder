@@ -1,6 +1,7 @@
 name: Android release
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -9,7 +10,7 @@ permissions:
 
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       CAN_SIGN: ${{ secrets.CARDS_KEYSTORE_BASE64 != '' && secrets.CARDS_STORE_PASSWORD != '' && secrets.CARDS_KEY_ALIAS != '' && secrets.CARDS_KEY_PASSWORD != '' }}
     permissions:
@@ -22,12 +23,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Check preinstalled Android SDK
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Run tests
         run: bash gradlew --no-daemon :app:testDebugUnitTest
       - name: Build and verify signed APK
-        if: env.CAN_SIGN == 'true'
+        if: github.event_name == 'push' && env.CAN_SIGN == 'true'
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.CARDS_KEYSTORE_BASE64 }}
@@ -49,7 +52,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
           sha256sum "$apk" > "$apk.sha256"
       - name: Publish APK to the tagged release
-        if: env.CAN_SIGN == 'true'
+        if: github.event_name == 'push' && env.CAN_SIGN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

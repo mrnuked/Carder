@@ -1,6 +1,6 @@
 # Carder в Google Play
 
-Материалы для первого размещения версии 0.4.2 от 8 декабря 2026 года. Идентификатор приложения `ru.nukedo.cards`, код версии `4002`, Android 7.0 и новее, целевая версия Android 16 (API 36). В Play Console загружается подписанный файл с расширением **.aab**. [Требование к целевой версии Android](https://developer.android.com/google/play/requirements/target-sdk)
+Материалы для первого размещения версии 0.5.0 от 8 декабря 2026 года. Идентификатор приложения `ru.nukedo.cards`, код версии `5000`, Android 7.0 и новее, целевая версия Android 16 (API 36). В Play Console загружается подписанный файл с расширением **.aab**. [Требование к целевой версии Android](https://developer.android.com/google/play/requirements/target-sdk)
 
 ## Карточка магазина
 

@@ -79,31 +79,34 @@ final class CardPhotograph {
     }
 
     /** Restrict detection to the physical card the user placed in the stencil. */
-    static float[] corners(Bitmap image, float[] guide) {
-        if (guide == null) return corners(image);
+    static void saveFramed(Bitmap image, float[] guide, File output) throws IOException {
+        if (guide == null) {
+            flatten(image, corners(image), output);
+            return;
+        }
         int w = image.getWidth(), h = image.getHeight();
         float gx = guide[2] - guide[0], gy = guide[3] - guide[1];
         int left = Math.max(0, (int)Math.floor(w * (guide[0] - gx * .15f)));
         int right = Math.min(w, (int)Math.ceil(w * (guide[2] + gx * .15f)));
         int top = Math.max(0, (int)Math.floor(h * (guide[1] - gy * .15f)));
         int bottom = Math.min(h, (int)Math.ceil(h * (guide[3] + gy * .15f)));
-        Bitmap search = Bitmap.createBitmap(image, left, top, right - left, bottom - top);
-        float[] q;
-        try { q = detect(search,false); }
-        finally { if (search != image) search.recycle(); }
-        if (!java.util.Arrays.equals(q, CardOutline.whole())) {
-            for (int i = 0; i < 8; i += 2) {
-                q[i] = (left + q[i] * (right-left)) / w;
-                q[i+1] = (top + q[i+1] * (bottom-top)) / h;
-            }
-            // A logo, QR, or coloured stripe inside the card is not its outline.
-            if (q[2] - q[0] > gx * .62f && q[4] - q[6] > gx * .62f
-                    && q[7] - q[1] > gy * .62f && q[5] - q[3] > gy * .62f
-                    && CardOutline.valid(q)) return q;
-        }
-        return CardFraming.quad(guide[0], guide[1], guide[2], guide[3]);
+        int cw = right-left, ch = bottom-top;
+        if (cw < 2 || ch < 2) throw new IOException("Слишком маленькая область карты");
+        Bitmap search = Bitmap.createBitmap(image, left, top, cw, ch);
+        try {
+            // Validate and rectify in this crop's coordinates: a card filling the zoomed
+            // viewfinder can occupy only a small fraction of the full sensor JPEG.
+            float[] q = detect(search,false);
+            float gw = gx*w/cw, gh = gy*h/ch;
+            boolean cardEdges = !java.util.Arrays.equals(q,CardOutline.whole()) && CardOutline.valid(q)
+                    && q[2]-q[0] > gw*.62f && q[4]-q[6] > gw*.62f
+                    && q[7]-q[1] > gh*.62f && q[5]-q[3] > gh*.62f;
+            if (!cardEdges) q = CardFraming.quad((guide[0]*w-left)/cw,(guide[1]*h-top)/ch,
+                    (guide[2]*w-left)/cw,(guide[3]*h-top)/ch);
+            flatten(search,q,output);
+        } finally { if (search != image) search.recycle(); }
     }
-    static void flatten(Bitmap original, float[] corners, File output) throws IOException {
+    private static void flatten(Bitmap original, float[] corners, File output) throws IOException {
         if (!CardOutline.valid(corners)) throw new IOException("Проверьте положение четырёх углов");
         int w = original.getWidth(), h = original.getHeight();
         int[] size = CardOutline.outputSize(corners, w, h, 1600);

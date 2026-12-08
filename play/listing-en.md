@@ -18,4 +18,4 @@ To move cards, display a transfer QR in Settings and scan it on your new phone. 
 
 ## Release notes
 
-An offline loyalty card wallet. Photograph both sides of a card, show its barcode or QR at checkout, and transfer your collection to another phone. Find app information and the developer’s contact details in Settings.
+Updated the camera for photographing both sides of a card. Tap the card to focus or adjust zoom with a pinch or slider. On supported phones, you can also choose a lens and adjust focus manually.

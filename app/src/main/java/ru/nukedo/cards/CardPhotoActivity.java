@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 
 public final class CardPhotoActivity extends WalletScreen implements StillCameraPreview.Events {
     public static final String EXTRA_SIDE = "side";
@@ -35,6 +36,7 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
 
     private CardCaptureGuide guide;
     private StillCameraPreview preview;
+    private CameraControls controls;
     private ImageButton shutter, flash, gallery;
     private String instruction;
     private boolean resumed, awaitingPermission, picking, taking, ready, torchOn;
@@ -70,6 +72,9 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
         stage.addView(preview,new FrameLayout.LayoutParams(FULL,FULL));
         guide = new CardCaptureGuide(this,instruction);
         stage.addView(guide,new FrameLayout.LayoutParams(FULL,FULL));
+        controls = new CameraControls(this,preview,guide,this::chooseLens);
+        bar.addView(controls.toggle,WRAP,WRAP);
+        page.addView(controls,FULL,WRAP);
 
         flash = icon(R.drawable.ic_capture_flash_off,"Включить фонарик",this::toggleTorch);
         FrameLayout.LayoutParams flashPos = new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);
@@ -156,10 +161,11 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
         }
         flash.setVisibility(View.GONE);
         preview.stop();
+        controls.suspend();
         super.onPause();
     }
 
-    @Override public void ready(boolean torchAvailable) {
+    @Override public void ready(CameraLens lens,List<CameraLens> lenses,float zoom,float focus) {
         ready = true;
         taking = false;
         shutter.removeCallbacks(captureTimeout);
@@ -169,8 +175,21 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
         torchOn = false;
         flash.setImageResource(R.drawable.ic_capture_flash_off);
         flash.setContentDescription("Включить фонарик");
-        flash.setVisibility(torchAvailable ? View.VISIBLE : View.GONE);
+        flash.setVisibility(lens.torch ? View.VISIBLE : View.GONE);
+        controls.bind(lens,lenses,zoom,focus);
     }
+
+    private void chooseLens(String key) {
+        if (!ready || taking) return;
+        ready = false;
+        shutter.setEnabled(false);
+        controls.hold();
+        flash.setVisibility(View.GONE);
+        guide.message("Переключаем камеру…");
+        preview.select(key);
+    }
+
+    @Override public void focusResult(boolean success) { guide.focusResult(success); }
 
     private void toggleTorch() {
         if (!ready || taking) return;
@@ -187,6 +206,7 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
         shutter.setEnabled(true);
         gallery.setEnabled(true);
         flash.setVisibility(View.GONE);
+        controls.suspend();
         guide.message("Камера недоступна. Повторите съёмку или выберите фото");
     }
 
@@ -200,6 +220,7 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
         if (!ready) { guide.message("Включаем камеру…"); preview.start(); return; }
         if (preview.take(guide.opening())) {
             taking = true;
+            controls.hold();
             shutter.setEnabled(false);
             gallery.setEnabled(false);
             shutter.postDelayed(captureTimeout,9000);
@@ -232,6 +253,7 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
 
     private void processing() {
         preview.stop();
+        controls.suspend();
         ready = false;
         flash.setVisibility(View.GONE);
         guide.message("Выравниваем карту…");
@@ -323,9 +345,8 @@ public final class CardPhotoActivity extends WalletScreen implements StillCamera
                     }
                 }
                 image = CardPhotograph.load(input);
-                float[] selection = CardPhotograph.corners(image,bounds);
                 output = File.createTempFile("card-side-",".jpg",context.getCacheDir());
-                CardPhotograph.flatten(image,selection,output);
+                CardPhotograph.saveFramed(image,bounds,output);
             } catch (IOException | RuntimeException error) {
                 if (output != null) output.delete();
                 output = null;

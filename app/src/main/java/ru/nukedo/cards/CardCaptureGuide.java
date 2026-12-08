@@ -15,6 +15,10 @@ final class CardCaptureGuide extends FrameLayout {
     private final RectF card = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path shade = new Path();
+    private float focusX = -1, focusY;
+    private int focusColor;
+    private final Runnable hideMark = this::clearFocusMark;
+    private String currentMessage;
 
     CardCaptureGuide(WalletScreen screen, String message) {
         super(screen);
@@ -28,7 +32,36 @@ final class CardCaptureGuide extends FrameLayout {
         addView(hint);
     }
 
-    void message(String text) { hint.setText(text); }
+    void message(String text) {
+        currentMessage = text;
+        hint.setText(text);
+    }
+
+    void markFocus(float x, float y) {
+        focusX = x;
+        focusY = y;
+        focusColor = 0xfff3e9d6;
+        if (currentMessage != null) hint.setText(currentMessage);
+        removeCallbacks(hideMark);
+        postDelayed(hideMark, 2500);
+        invalidate();
+    }
+
+    void focusResult(boolean sharp) {
+        if (focusX < 0) return;
+        focusColor = sharp ? 0xff9aebad : 0xffffba67;
+        if (!sharp) hint.setText("Отодвиньте телефон и коснитесь карты ещё раз");
+        removeCallbacks(hideMark);
+        postDelayed(hideMark, sharp ? 1050 : 2400);
+        invalidate();
+    }
+
+    void clearFocusMark() {
+        removeCallbacks(hideMark);
+        focusX = -1;
+        if (currentMessage != null) hint.setText(currentMessage);
+        invalidate();
+    }
 
     float[] opening() { return new float[]{card.left,card.top,card.right,card.bottom}; }
 
@@ -68,5 +101,11 @@ final class CardCaptureGuide extends FrameLayout {
         paint.setColor(0xdaf8eddb);
         float radius = Math.min(screen.dp(14),card.height()*.065f);
         canvas.drawRoundRect(card,radius,radius,paint);
+        if (focusX >= 0) {
+            float r = screen.dp(22);
+            paint.setStrokeWidth(screen.dp(2));
+            paint.setColor(focusColor);
+            canvas.drawCircle(focusX,focusY,r,paint);
+        }
     }
 }

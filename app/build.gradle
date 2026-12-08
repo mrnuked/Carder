@@ -9,7 +9,7 @@ if (repository && !(repository ==~ /[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+/)) {
 }
 def releasesUrl = repository ? "https://github.com/${repository}/releases/latest" : ''
 
-def releaseVersion = providers.gradleProperty('cardsVersion').getOrElse('0.4.2')
+def releaseVersion = providers.gradleProperty('cardsVersion').getOrElse('0.5.0')
 if (!(releaseVersion ==~ /(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/)) {
     throw new GradleException('Expected cardsVersion in X.Y.Z format (0–999 per part)')
 }

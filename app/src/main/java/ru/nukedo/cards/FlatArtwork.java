@@ -3,7 +3,6 @@ package ru.nukedo.cards;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Matrix;
 import java.util.Arrays;
 
@@ -12,7 +11,7 @@ final class FlatArtwork {
     private static final int COLORS = 16;
     private static final int BINS = 32 * 32 * 32;
 
-    static Bitmap render(Bitmap photo, int limit) {
+    static VectorCover trace(Bitmap photo, int limit) {
         int w = photo.getWidth(), h = photo.getHeight();
         float scale = Math.min(1f, (float)limit / Math.max(w, h));
         Bitmap sample = Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(w * scale)),
@@ -25,27 +24,22 @@ final class FlatArtwork {
         int[] pixels = new int[w * h];
         sample.getPixels(pixels, 0, w, 0, 0, w, h);
         if (sample != photo) sample.recycle();
-        repaint(pixels, w, h);
-        Bitmap output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        output.setPixels(pixels,0,w,0,0,w,h);
-        Canvas canvas = new Canvas(output);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Path path = new Path();
-        InkContours.draw(pixels,w,h,new InkContours.Painter() {
-            public void begin(int color) {
-                paint.setColor(color);
-                path.rewind();
-                path.setFillType(Path.FillType.EVEN_ODD);
-            }
-            public void loop(int[] points,int count,int stride) {
-                if (count < 3) return;
-                path.moveTo(points[0]%stride,points[0]/stride);
-                for (int i=1;i<count;i++) path.lineTo(points[i]%stride,points[i]/stride);
-                path.close();
-            }
-            public void fill() { canvas.drawPath(path,paint); }
-        });
-        return output;
+        int baseColor = repaint(pixels, w, h);
+        // Bound native path memory for photographic, unusually noisy or highly patterned fronts.
+        if (baseColor != 0 && limit > 240 && tooManyEdges(pixels,w)) {
+            return trace(photo, Math.max(240,limit*2/3));
+        }
+        return new VectorCover(pixels,w,h,baseColor);
+    }
+
+    private static boolean tooManyEdges(int[] pixels, int w) {
+        int count = 0;
+        for (int i=0; i<pixels.length; i++) {
+            if (i%w != 0 && pixels[i-1] != pixels[i]) count++;
+            if (i >= w && pixels[i-w] != pixels[i]) count++;
+            if (count > 48000) return true;
+        }
+        return false;
     }
 
     // Older saved faces occasionally include wedges of tabletop. Only reframe a near-full card.
@@ -65,8 +59,9 @@ final class FlatArtwork {
         return flat;
     }
 
-    static void repaint(int[] pixels, int width, int height) {
-        if (rebuildGradient(pixels, width, height)) return;
+    /** Return the opaque background ink, or zero for an uninterrupted four-corner gradient. */
+    static int repaint(int[] pixels, int width, int height) {
+        if (rebuildGradient(pixels, width, height)) return 0;
         evenLighting(pixels,width,height);
         int[] hist = new int[BINS];
         int[] smooth = new int[pixels.length];
@@ -85,19 +80,131 @@ final class FlatArtwork {
                     }
                 }
                 smooth[i] = rgb(r / weight, g / weight, b / weight);
-                hist[bin(smooth[i])]++;
             }
+        }
+        flattenInks(smooth,width,height);
+        // Ignore the blended fringe at the junction between two inks when picking the
+        // palette. A thin contrasting line may have no interior, so keep local extrema.
+        for (int i=0; i<smooth.length; i++) {
+            int c = smooth[i];
+            boolean boundary = i < width || i >= smooth.length-width || i%width == 0 || i%width == width-1;
+            if (boundary || !between(c,smooth[i-1],smooth[i+1]) && !between(c,smooth[i-width],smooth[i+width]))
+                hist[bin(c)]++;
         }
         int[] palette = palette(hist);
         int[] mapping = new int[BINS];
-        for (int k = 0; k < BINS; k++) {
-            if (hist[k] != 0) mapping[k] = nearest(representative(k), palette);
-        }
+        Arrays.fill(mapping,-1);
         byte[] regions = new byte[pixels.length];
-        for (int i = 0; i < regions.length; i++) regions[i] = (byte)mapping[bin(smooth[i])];
+        for (int i = 0; i < regions.length; i++) {
+            int k = bin(smooth[i]);
+            if (mapping[k] < 0) mapping[k] = nearest(representative(k), palette);
+            regions[i] = (byte)mapping[k];
+        }
         consolidateShades(regions,palette);
+        removeFringes(regions,palette,width,height);
         mergeSpeckles(regions, width, height, palette);
-        for (int i = 0; i < pixels.length; i++) pixels[i] = palette[regions[i]];
+        restorePaper(palette,regions);
+        int[] counts = new int[palette.length];
+        int background = 0;
+        for (int i = 0; i < pixels.length; i++) {
+            int ink = regions[i];
+            pixels[i] = palette[ink];
+            if (++counts[ink] > counts[background]) background = ink;
+        }
+        return palette[background];
+    }
+
+    private static boolean between(int c,int a,int b) {
+        int contrast = distance(a,b);
+        return contrast > 1600 && distance(c,a)+distance(c,b) < contrast*.95f;
+    }
+
+    // Resampling and chroma subsampling produce extra inks that follow the outline of a
+    // printed shape. Remove a fringe only if it blends two nearby, solid ink regions.
+    private static void removeFringes(byte[] labels, int[] inks, int w, int h) {
+        int[] cores = new int[inks.length];
+        for (int y=1;y<h-1;y++) for (int x=1;x<w-1;x++) {
+            int i=y*w+x, k=labels[i];
+            if (labels[i-1]==k && labels[i+1]==k && labels[i-w]==k && labels[i+w]==k) cores[k]++;
+        }
+        int minimum = Math.max(3, labels.length/12000);
+        int[] neighbors = new int[inks.length];
+        for (int i=0;i<labels.length;i++) {
+            int ink = labels[i];
+            if (cores[ink] >= minimum) continue;
+            int x = i%w, y = i/w;
+            Arrays.fill(neighbors,0);
+            for (int yy=Math.max(0,y-2); yy<=Math.min(h-1,y+2); yy++)
+                for (int xx=Math.max(0,x-2); xx<=Math.min(w-1,x+2); xx++)
+                    neighbors[labels[yy*w+xx]]++;
+            int a=-1, b=-1;
+            for (int j=0;j<inks.length;j++) {
+                if (cores[j]<minimum || neighbors[j]==0) continue;
+                if (a<0 || neighbors[j]>neighbors[a]) { b=a; a=j; }
+                else if (b<0 || neighbors[j]>neighbors[b]) b=j;
+            }
+            if (b>=0 && between(inks[ink],inks[a],inks[b]))
+                labels[i]=(byte)(distance(inks[ink],inks[a])<distance(inks[ink],inks[b]) ? a : b);
+        }
+    }
+
+    // Give pale type its paper white back when exposure was measured on a dark background.
+    private static void restorePaper(int[] inks, byte[] labels) {
+        int pale = 0, dark = 0, r=0, g=0, b=0;
+        for (byte index : labels) {
+            int c = inks[index];
+            if (green(c)<125) dark++;
+            if (paper(c)) {
+                pale++;
+                r+=red(c); g+=green(c); b+=blue(c);
+            }
+        }
+        if (pale < labels.length*.002 || dark < labels.length*.3) return;
+        int lift = Math.max(0,248-Math.max(r,Math.max(g,b))/pale);
+        int white = rgb(r/pale+lift,g/pale+lift,b/pale+lift);
+        for (int i=0;i<inks.length;i++) if (paper(inks[i])) inks[i]=white;
+    }
+
+    private static boolean paper(int c) {
+        int low = Math.min(red(c),Math.min(green(c),blue(c)));
+        return low >= 172 && Math.max(red(c),Math.max(green(c),blue(c)))-low <= 25;
+    }
+
+    // A broad printed area can span several palette bins as illumination changes. Follow
+    // gently changing pixels before selecting inks, stopping at sharp print boundaries.
+    private static void flattenInks(int[] colors, int w, int h) {
+        int[] queue = new int[colors.length];
+        boolean[] seen = new boolean[colors.length];
+        int minimum = Math.max(12,colors.length/4500);
+        for (int start=0; start<colors.length; start++) {
+            if (seen[start]) continue;
+            int count=1, r=0, g=0, b=0;
+            queue[0]=start;
+            seen[start]=true;
+            int low=255, high=0;
+            for (int i=0; i<count; i++) {
+                int p=queue[i], c=colors[p], x=p%w;
+                r+=red(c); g+=green(c); b+=blue(c);
+                int tone = (red(c)+2*green(c)+blue(c))/4;
+                low=Math.min(low,tone);
+                high=Math.max(high,tone);
+                for (int d=0; d<4; d++) {
+                    if (d==0 && x==0 || d==1 && x==w-1) continue;
+                    int delta = d==0 ? -1 : d==1 ? 1 : d==2 ? -w : w;
+                    int q=p+delta;
+                    if (q<0 || q>=w*h || seen[q] || distance(c,colors[q])>380) continue;
+                    // Across soft, resampled print edges compare one pixel further each way.
+                    boolean room = d<2 ? x>0 && x<w-1 && q%w>0 && q%w<w-1
+                            : p>=w && p<w*(h-1) && q>=w && q<w*(h-1);
+                    if (room && distance(colors[p-delta],colors[q+delta])>1150) continue;
+                    seen[q]=true;
+                    queue[count++]=q;
+                }
+            }
+            if (count < minimum || high-low > 98) continue;
+            int ink = rgb(r/count,g/count,b/count);
+            for (int i=0; i<count; i++) colors[queue[i]]=ink;
+        }
     }
 
     /** Rebuild a genuinely uninterrupted, smooth gradient from its four corner colors. */

@@ -16,9 +16,30 @@ final class PhotoImages {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(2, 2, 20, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>());
-    private static final LruCache<String,Bitmap> CACHE = new LruCache<String,Bitmap>(12 * 1024 * 1024) {
-        @Override protected int sizeOf(String key, Bitmap value) { return value.getAllocationByteCount(); }
+    private static final LruCache<String,Image> CACHE = new LruCache<String,Image>(12 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Image value) {
+            if (value.photo != null) return value.photo.getAllocationByteCount();
+            return value.cover != null ? value.cover.cacheBytes() : 256;
+        }
     };
+
+    private static final class Image {
+        final Bitmap photo;
+        final VectorCover cover;
+        final int resource;
+
+        Image(Bitmap photo, VectorCover cover, int resource) {
+            this.photo = photo;
+            this.cover = cover;
+            this.resource = resource;
+        }
+
+        void bind(ImageView target) {
+            if (resource != 0) target.setImageResource(resource);
+            else if (cover != null) target.setImageDrawable(cover.drawable());
+            else target.setImageBitmap(photo);
+        }
+    }
 
     static void clear(ImageView target) {
         Object pending = target.getTag();
@@ -28,35 +49,27 @@ final class PhotoImages {
     }
 
     static void show(ImageView target, File file, int maxEdge) {
-        load(target, file, maxEdge, null);
+        load(target, file, maxEdge, -1);
     }
 
     static void showArtwork(ImageView target, File file, String merchant) {
-        load(target, file, 720, merchant == null ? "" : merchant);
+        load(target, file, 720, ClubArtwork.candidate(merchant == null ? "" : merchant));
     }
 
-    private static final LruCache<String,Integer> EDITIONS = new LruCache<>(160);
-
-    private static void load(ImageView target, File file, int maxEdge, String merchant) {
+    private static void load(ImageView target, File file, int maxEdge, int candidate) {
         if (file == null) { clear(target); return; }
         String path = file.getAbsolutePath();
-        String key = path + ":" + maxEdge + (merchant == null ? "" : ":art:" + merchant);
+        String key = path + ":" + maxEdge + ":" + candidate;
         Object tag = target.getTag();
         if (key.equals(tag) || tag instanceof Request && key.equals(((Request)tag).key)) return;
         clear(target);
-        Integer edition = EDITIONS.get(key);
-        if (edition != null) {
-            target.setTag(key);
-            target.setImageResource(edition);
-            return;
-        }
-        Bitmap cached = CACHE.get(key);
+        Image cached = CACHE.get(key);
         if (cached != null) {
             target.setTag(key);
-            target.setImageBitmap(cached);
+            cached.bind(target);
             return;
         }
-        Request task = new Request(target, path, key, maxEdge, merchant);
+        Request task = new Request(target, path, key, maxEdge, candidate);
         target.setTag(task);
         WORK.execute(task);
     }
@@ -65,34 +78,32 @@ final class PhotoImages {
         final ImageView target;
         final String path, key;
         final int maxEdge;
-        final String merchant;
-        int edition;
+        final int candidate;
 
-        Request(ImageView target, String path, String key, int maxEdge, String merchant) {
+        Request(ImageView target, String path, String key, int maxEdge, int candidate) {
             this.target = target;
             this.path = path;
             this.key = key;
             this.maxEdge = maxEdge;
-            this.merchant = merchant;
+            this.candidate = candidate;
         }
 
         @Override public void run() {
-            Bitmap bitmap = CACHE.get(key);
-            if (bitmap == null) {
-                bitmap = decode();
-                if (bitmap != null) CACHE.put(key,bitmap);
+            Image image = CACHE.get(key);
+            if (image == null) {
+                image = decode();
+                if (image != null) CACHE.put(key,image);
             }
-            Bitmap result = bitmap;
+            Image result = image;
             MAIN.post(() -> {
                 if (this == target.getTag()) {
-                    target.setTag(result == null && edition == 0 ? null : key);
-                    if (edition == 0) target.setImageBitmap(result);
-                    else target.setImageResource(edition);
+                    target.setTag(result == null ? null : key);
+                    if (result != null) result.bind(target);
                 }
             });
         }
 
-        private Bitmap decode() {
+        private Image decode() {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(path,opts);
@@ -101,11 +112,12 @@ final class PhotoImages {
             while (Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize >= 2*maxEdge) opts.inSampleSize *= 2;
             opts.inJustDecodeBounds = false;
             Bitmap source = BitmapFactory.decodeFile(path,opts);
-            if (merchant == null || source == null) return source;
+            if (source == null) return null;
+            if (candidate < 0) return new Image(source,null,0);
             try {
-                edition = ClubArtwork.match(source, merchant);
-                if (edition != 0) { EDITIONS.put(key, edition); return null; }
-                return FlatArtwork.render(source, maxEdge);
+                int edition = ClubArtwork.match(source, candidate);
+                if (edition != 0) return new Image(null,null,edition);
+                return new Image(null,FlatArtwork.trace(source,maxEdge),0);
             }
             finally { source.recycle(); }
         }

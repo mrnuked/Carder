@@ -17,7 +17,13 @@ final class BarcodePanel extends View {
         super(context);
         this.format = format;
         this.value = value;
-        setContentDescription("QR_CODE".equals(format) ? "QR-код" : "Штрихкод");
+        setContentDescription(switch (format) {
+            case "QR_CODE" -> "QR-код";
+            case "DATA_MATRIX" -> "Код Data Matrix";
+            case "AZTEC" -> "Код Aztec";
+            case "PDF_417" -> "Код PDF417";
+            default -> "Штрихкод";
+        });
         setBackgroundColor(Color.WHITE);
     }
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {

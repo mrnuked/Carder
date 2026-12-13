@@ -80,7 +80,7 @@ public final class ScanActivity extends WalletScreen implements TextureView.Surf
 
     private String instruction() {
         return qrOnly ? "Наведите камеру на QR-код со старого телефона"
-                : "Поместите штрихкод карты в центр кадра";
+                : "Поместите код карты в центр кадра";
     }
 
     private void setMessage(String text) {

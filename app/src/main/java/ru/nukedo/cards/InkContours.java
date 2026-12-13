@@ -11,13 +11,18 @@ final class InkContours {
     }
 
     static void draw(int[] pixels, int w, int h, Painter painter) {
+        draw(pixels,w,h,0,painter);
+    }
+
+    static void draw(int[] pixels, int w, int h, int background, Painter painter) {
         int[] inks = new int[16];
         int colors = 0;
         for (int c : pixels) {
+            if (c == background) continue;
             int i = 0;
             while (i < colors && inks[i] != c) i++;
             if (i == colors) {
-                if (colors == inks.length) return; // A continuous four-corner gradient has already been painted.
+                if (colors == inks.length) throw new IllegalArgumentException("Too many inks");
                 inks[colors++] = c;
             }
         }

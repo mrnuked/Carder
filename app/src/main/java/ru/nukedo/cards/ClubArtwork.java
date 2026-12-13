@@ -5,17 +5,21 @@ import java.util.Locale;
 
 /** Match particular printed editions. A merchant can issue cards with many different designs. */
 final class ClubArtwork {
-    static int match(Bitmap image, String merchant) {
+    static int candidate(String merchant) {
         String name = merchant.trim().toLowerCase(Locale.ROOT);
-        boolean sports = name.equals("спортмастер") || name.equals("sportmaster");
-        boolean grocery = name.equals("магнит") || name.equals("magnit");
-        if (!sports && !grocery) return 0;
+        if (name.equals("спортмастер") || name.equals("sportmaster")) return R.drawable.club_sportmaster_blue;
+        if (name.equals("магнит") || name.equals("magnit")) return R.drawable.club_magnit_red;
+        return 0;
+    }
+
+    static int match(Bitmap image, int candidate) {
+        if (candidate == 0) return 0;
         int w = 96, h = 60;
         Bitmap sample = Bitmap.createScaledBitmap(image, w, h, true);
         int[] pixels = new int[w*h];
         sample.getPixels(pixels, 0, w, 0, 0, w, h);
         if (sample != image) sample.recycle();
-        return identify(sports, pixels, w, h);
+        return identify(candidate == R.drawable.club_sportmaster_blue, pixels, w, h);
     }
 
     static int identify(boolean sports, int[] pixels, int w, int h) {

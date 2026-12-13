@@ -6,6 +6,14 @@ import java.util.Collections;
 import static org.junit.Assert.*;
 
 public class PrintedCardNumberTest {
+    @Test public void twoDimensionalCodesKeepPayloadSeparateFromEditableNumber() {
+        for (String type : new String[]{"DATA_MATRIX","AZTEC","PDF_417"}) {
+            assertTrue(PrintedCardNumber.isSeparate(type, "club|serial=000012345678|v=1"));
+            assertFalse(PrintedCardNumber.isSeparate(type, "000012345678"));
+            assertEquals("000012345678", PrintedCardNumber.confirmedSerial(type,"K000012345678","0000 1234 5679"));
+        }
+    }
+
     @Test public void qrSerialCanConfirmOneOcrDigitWithoutChangingItsEncodedPrefix() {
         String payload = "K0000012345678901";
         assertEquals("0000012345678901", PrintedCardNumber.confirmedSerial("QR_CODE",payload,"0000 9123 4567 8901"));

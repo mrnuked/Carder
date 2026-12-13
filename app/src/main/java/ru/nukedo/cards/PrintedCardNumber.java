@@ -9,10 +9,10 @@ final class PrintedCardNumber {
             "(?iu)^\\s*(?:номер\\s+карты|карта\\s*№|card\\s*(?:number|no\\.?)|membership\\s*(?:id|number))"
             + "\\s*[№#:=.-]?\\s*([0-9][0-9\\p{Zs}-]{2,36}[0-9])\\s*$");
     private static final Pattern ALONE = Pattern.compile("^[0-9]{12,24}$|^[0-9]{4}(?:[\\p{Zs}-]+[0-9]{4}){2,5}$");
-    private static final Pattern SERIAL_QR = Pattern.compile("[A-Za-z]?([0-9]{10,24})");
+    private static final Pattern SERIAL = Pattern.compile("[A-Za-z]?([0-9]{10,24})");
 
     static boolean isSeparate(String format, String payload) {
-        return "PHOTO".equals(format) || ("QR_CODE".equals(format)
+        return "PHOTO".equals(format) || (BarcodeImages.isMatrix(format)
                 && (payload == null || !IDENTIFIER.matcher(payload).matches()));
     }
 
@@ -38,10 +38,10 @@ final class PrintedCardNumber {
 
     private static String digits(String number) { return number.replaceAll("[^0-9]", ""); }
 
-    /** A checksum-verified QR can resolve one ambiguous OCR digit in a separately printed serial. */
+    /** A decoded 2D symbol can resolve one ambiguous OCR digit in a separately printed serial. */
     static String confirmedSerial(String format, String payload, String printed) {
-        if (!"QR_CODE".equals(format) || payload == null || printed == null) return "";
-        Matcher match = SERIAL_QR.matcher(payload);
+        if (!BarcodeImages.isMatrix(format) || payload == null || printed == null) return "";
+        Matcher match = SERIAL.matcher(payload);
         if (!match.matches()) return "";
         String serial = match.group(1);
         String observed = printed.replace(" ", "").replace("-", "");

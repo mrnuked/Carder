@@ -8,7 +8,7 @@ Scan loyalty cards and display their barcodes at checkout, even offline.
 
 ## Full description
 
-Keep store and club loyalty cards together on your phone. Photograph the back and front of a card or choose existing photos. Carder reads the barcode or QR code, suggests the card number and PIN when it can recognize them, and creates a cover from the front.
+Keep store and club loyalty cards together on your phone. Photograph the back and front of a card or choose existing photos. Carder reads the code, suggests the card number and PIN when it can recognize them, and draws a vector cover from the front.
 
 Review the details, enter the store name and choose a category if you like. At checkout, tap a card to display its code. Cards you open frequently also appear in their own row.
 
@@ -18,4 +18,4 @@ To move cards, display a transfer QR in Settings and scan it on your new phone. 
 
 ## Release notes
 
-Updated the camera for photographing both sides of a card. Tap the card to focus or adjust zoom with a pinch or slider. On supported phones, you can also choose a lens and adjust focus manually.
+Carder now reads Data Matrix, Aztec and PDF417 codes and better recognizes vertical barcodes and light bars on dark backgrounds. Preview the vector cover before saving your card. Tap the cover to retake the front photo.

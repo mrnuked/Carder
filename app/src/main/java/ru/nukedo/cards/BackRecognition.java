@@ -11,22 +11,12 @@ import android.util.AtomicFile;
 
 import com.googlecode.tesseract.android.TessBaseAPI;
 import com.googlecode.tesseract.android.ResultIterator;
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.BinaryBitmap;
-import com.google.zxing.DecodeHintType;
-import com.google.zxing.MultiFormatReader;
-import com.google.zxing.NotFoundException;
-import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.ResultPoint;
-import com.google.zxing.common.HybridBinarizer;
-import com.google.zxing.common.GlobalHistogramBinarizer;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.EnumMap;
-import java.util.EnumSet;
 
 /** Call from a worker thread with the perspective-corrected, upright card back. */
 public final class BackRecognition {
@@ -89,7 +79,7 @@ public final class BackRecognition {
             byte[] gray = luminance(photo);
             int width = photo.getWidth(), height = photo.getHeight();
             com.google.zxing.Result code = readBarcode(gray, width, height);
-            if (code != null && code.getBarcodeFormat() != BarcodeFormat.QR_CODE) {
+            if (code != null && BarcodeImages.LINEAR_FORMATS.contains(code.getBarcodeFormat())) {
                 Rect bars = barcodeStripes(gray, width, height, code.getResultPoints());
                 if (bars != null) {
                     // This is the OCR-only bitmap. The saved back and its printed number retain every pixel.
@@ -159,32 +149,7 @@ public final class BackRecognition {
     }
 
     static com.google.zxing.Result readBarcode(byte[] gray, int w, int h) {
-        // A whole card may have a barcode close to the top or bottom and a separate marketing QR.
-        // Inspect linear symbols across the image before falling back to the camera decoder.
-        EnumMap<DecodeHintType,Object> hints = new EnumMap<>(DecodeHintType.class);
-        EnumSet<BarcodeFormat> linear = EnumSet.copyOf(BarcodeImages.FORMATS);
-        linear.remove(BarcodeFormat.QR_CODE);
-        hints.put(DecodeHintType.POSSIBLE_FORMATS, linear);
-        hints.put(DecodeHintType.TRY_HARDER, true);
-        hints.put(DecodeHintType.ASSUME_GS1, true);
-        hints.put(DecodeHintType.RETURN_CODABAR_START_END, true);
-        PlanarYUVLuminanceSource source = new PlanarYUVLuminanceSource(gray, w, h, 0, 0, w, h, false);
-        BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(source));
-        try {
-            com.google.zxing.Result code = new MultiFormatReader().decode(bitmap, hints);
-            if (PreviewDecoder.canStore(code)) return code;
-        } catch (NotFoundException missing) {
-            // Retry other supported formats and rotated/low contrast rows below.
-        }
-        com.google.zxing.Result code = new PreviewDecoder(false).decode(gray, w, h);
-        if (code != null && PreviewDecoder.canStore(code)) return code;
-        try {
-            code = PhotographedQr.read(bitmap.getBlackMatrix());
-            if (code == null) code = PhotographedQr.read(new GlobalHistogramBinarizer(source).getBlackMatrix());
-        } catch (NotFoundException noContrast) {
-            return null;
-        }
-        return code != null && PreviewDecoder.canStore(code) ? code : null;
+        return PhotographedCode.read(gray, w, h);
     }
 
     private static String recognizeText(Context context, Bitmap photo) throws IOException {

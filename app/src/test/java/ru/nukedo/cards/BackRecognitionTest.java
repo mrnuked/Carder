@@ -36,6 +36,59 @@ public class BackRecognitionTest {
         assertEquals("4601234567893",result.getText());
     }
 
+    @Test public void invertedVerticalBarcodeAtRightEdgeWinsOverStoreWebsite() throws Exception {
+        checkInvertedBarcode(BarcodeImages.encode("CODE_128", "001234567890", 450, 64));
+    }
+
+    @Test public void invertedCodeWithNarrowMarginIsReadableOnGreyCard() throws Exception {
+        checkInvertedBarcode(new MultiFormatWriter().encode("001234567890", BarcodeFormat.CODE_128, 450, 64));
+    }
+
+    private static void checkInvertedBarcode(BitMatrix barcode) throws Exception {
+        int width = 1000, height = 620;
+        byte[] photo = new byte[width * height];
+        java.util.Arrays.fill(photo, (byte) 170);
+        barcode.rotate90();
+        barcode.flip();
+        stamp(photo, width, 925, 45, barcode);
+        stamp(photo, width, 100, 220, new MultiFormatWriter().encode("https://example.org/", BarcodeFormat.QR_CODE, 170, 170));
+        com.google.zxing.Result result = BackRecognition.readBarcode(photo, width, height);
+        assertNotNull(result);
+        assertEquals(BarcodeFormat.CODE_128, result.getBarcodeFormat());
+        assertEquals("001234567890", result.getText());
+        for (com.google.zxing.ResultPoint point : result.getResultPoints()) {
+            assertTrue(point.getX() >= 925 && point.getX() < 989);
+        }
+    }
+
+    @Test public void readsSmallOffCentreMatrixSymbolsOnBothPaperColours() {
+        int width = 1100, height = 715;
+        String value = "001234567890";
+        for (BarcodeFormat format : new BarcodeFormat[]{BarcodeFormat.DATA_MATRIX, BarcodeFormat.AZTEC,
+                BarcodeFormat.PDF_417, BarcodeFormat.QR_CODE}) {
+            BitMatrix symbol = BarcodeImages.encode(format.name(), value, format == BarcodeFormat.PDF_417 ? 540 : 143, 143);
+            for (int i = 0; i < 2; i++) {
+                byte[] photo = new byte[width * height];
+                java.util.Arrays.fill(photo, (byte) (i == 0 ? 205 : 50));
+                stamp(photo, width, width - symbol.getWidth() - 47, height - symbol.getHeight() - 38, symbol);
+                com.google.zxing.Result result = BackRecognition.readBarcode(photo, width, height);
+                assertNotNull(format.name() + " orientation " + i, result);
+                assertEquals(format, result.getBarcodeFormat());
+                assertEquals(value, result.getText());
+                symbol.flip();
+                symbol.rotate90();
+            }
+        }
+    }
+
+    @Test public void oneLineWithoutChecksumDoesNotBecomeACardNumber() throws Exception {
+        byte[] photo = new byte[720 * 320];
+        java.util.Arrays.fill(photo, (byte) 255);
+        BitMatrix stripes = new MultiFormatWriter().encode("000193", BarcodeFormat.CODE_39, 460, 1);
+        stamp(photo, 720, 55, 160, stripes);
+        assertNull(BackRecognition.readBarcode(photo, 720, 320));
+    }
+
     private static void stamp(byte[] image, int width, int left, int top, BitMatrix code) {
         for (int y=0;y<code.getHeight();y++)
             for (int x=0;x<code.getWidth();x++)

@@ -12,27 +12,34 @@ import com.google.zxing.common.BitArray;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.oned.MultiFormatOneDReader;
+import com.google.zxing.pdf417.PDF417ResultMetadata;
 
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Set;
 
 final class PreviewDecoder {
     private final MultiFormatReader reader = new MultiFormatReader();
     private final MultiFormatOneDReader linear;
-    private final EnumMap<DecodeHintType, Object> hints = new EnumMap<>(DecodeHintType.class);
+    private final EnumMap<DecodeHintType, Object> hints;
     private byte[] rotated = new byte[0];
 
     PreviewDecoder(boolean qrOnly) {
-        hints.put(DecodeHintType.POSSIBLE_FORMATS, qrOnly
-                ? Collections.singleton(BarcodeFormat.QR_CODE) : BarcodeImages.FORMATS);
+        hints = hintsFor(qrOnly ? Collections.singleton(BarcodeFormat.QR_CODE) : BarcodeImages.FORMATS);
+        reader.setHints(hints);
+        linear = qrOnly ? null : new MultiFormatOneDReader(hints);
+    }
+
+    static EnumMap<DecodeHintType, Object> hintsFor(Set<BarcodeFormat> formats) {
+        EnumMap<DecodeHintType, Object> hints = new EnumMap<>(DecodeHintType.class);
+        hints.put(DecodeHintType.POSSIBLE_FORMATS, formats);
         hints.put(DecodeHintType.RETURN_CODABAR_START_END, true);
         hints.put(DecodeHintType.ASSUME_GS1, true);
         int[] itfLengths = new int[38];
         for (int i = 0; i < itfLengths.length; i++) itfLengths[i] = 6 + 2 * i;
         hints.put(DecodeHintType.ALLOWED_LENGTHS, itfLengths);
-        reader.setHints(hints);
-        linear = qrOnly ? null : new MultiFormatOneDReader(hints);
+        return hints;
     }
 
     Result decode(byte[] data, int width, int height) {
@@ -90,13 +97,17 @@ final class PreviewDecoder {
     }
 
     static boolean canStore(Result result) {
+        if (result == null || result.getBarcodeFormat() == null) return false;
+        if (BarcodeImages.isMatrix(result.getBarcodeFormat().name()) && !BarcodeImages.isText(result.getText())) return false;
         Map<ResultMetadataType, Object> meta = result.getResultMetadata();
         if (meta != null) {
             String id = String.valueOf(meta.get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
             // A text-only card cannot reconstruct a GS1/structured-append symbol or an EAN add-on.
-            if ("]C1".equals(id) || "]C2".equals(id) || id.matches("]Q[3456]")
+            if ("]C1".equals(id) || "]C2".equals(id) || id.matches("]Q[3456]") || id.matches("]d[2356]")
                     || meta.containsKey(ResultMetadataType.STRUCTURED_APPEND_SEQUENCE)
                     || meta.containsKey(ResultMetadataType.UPC_EAN_EXTENSION)) return false;
+            Object pdf = meta.get(ResultMetadataType.PDF417_EXTRA_METADATA);
+            if (pdf instanceof PDF417ResultMetadata && ((PDF417ResultMetadata)pdf).getFileId() != null) return false;
         }
         return BarcodeImages.isValid(result.getBarcodeFormat().name(), result.getText());
     }

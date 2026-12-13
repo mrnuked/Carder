@@ -7,6 +7,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -87,6 +89,18 @@ public final class CardEditorActivity extends WalletScreen {
         recoveryStatus = label("",16,TEXT,false);
         recoveryStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         form.addView(recoveryStatus,FULL,WRAP);
+        if (original == null) {
+            frontPreview = new ImageView(this);
+            frontPreview.setContentDescription("Обложка карты. Переснять лицевую сторону");
+            frontPreview.setBackground(rounded(SURFACE,12));
+            frontPreview.setClipToOutline(true);
+            frontPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            frontPreview.setOnClickListener(v -> capture(FRONT));
+            int height = dp(shortScreen() ? 76 : 110);
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(Math.round(height*85.6f/54),height);
+            size.gravity = Gravity.CENTER_HORIZONTAL;
+            form.addView(frontPreview,size);
+        }
         name = field("Название магазина","Например, Спортмастер",120,InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         gap(form,14);
         TextView categoryLabel = label("Категория",16,TEXT,true);
@@ -129,6 +143,11 @@ public final class CardEditorActivity extends WalletScreen {
             number.setText(state.getString("number", ""));
             pin.setText(state.getString("pin",""));
         }
+        name.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            @Override public void afterTextChanged(Editable s) { showCover(); }
+        });
         progress = column();
         progress.setGravity(Gravity.CENTER);
         progress.addView(new ProgressBar(this),dp(40),dp(40));
@@ -179,12 +198,10 @@ public final class CardEditorActivity extends WalletScreen {
         return photo;
     }
 
-    private void updateSide(ImageView view, File draft, String existing) {
-        File file = draft != null ? draft : CardPhotos.file(this,existing);
-        view.setVisibility(file == null ? View.GONE : View.VISIBLE);
-        PhotoImages.show(view,file,320);
-        ((View)view.getParent()).setMinimumHeight(dp(48));
-        ((View)view.getParent()).setEnabled(!work.saving);
+    private void showCover() {
+        File front = draftFront != null ? draftFront : original == null ? null : CardPhotos.file(this,original.frontPhoto);
+        frontPreview.setVisibility(front == null ? View.GONE : View.VISIBLE);
+        PhotoImages.showArtwork(frontPreview,front,name.getText().toString());
     }
 
     private File temp(String path) {
@@ -221,7 +238,7 @@ public final class CardEditorActivity extends WalletScreen {
         File photo = result == RESULT_OK && data != null ? temp(data.getStringExtra(CardPhotoActivity.EXTRA_PATH)) : null;
         if (photo == null) {
             if (result == RESULT_OK) notice("Не удалось открыть снимок. Повторите съёмку.");
-            if (original != null) return;
+            if (original != null || stage == REVIEW) return;
             if (data != null && data.getBooleanExtra(CardPhotoActivity.EXTRA_CLOSE,false)) {
                 finish();
                 return;
@@ -243,7 +260,8 @@ public final class CardEditorActivity extends WalletScreen {
         } else {
             discard(draftFront);
             draftFront = photo;
-            if (original != null && !PHOTO.equals(format)) { updateScreen(); return; }
+            // A cover retake must not overwrite an already scanned code or a correction.
+            if (stage == REVIEW && !PHOTO.equals(format)) { updateScreen(); return; }
         }
         if (draftBack == null && original == null) {
             notice("Повторите снимок оборота.");
@@ -311,16 +329,23 @@ public final class CardEditorActivity extends WalletScreen {
         boolean missing = PHOTO.equals(format);
         recoveryStatus.setVisibility(recovering && review ? View.VISIBLE : View.GONE);
         if (recovering) recoveryStatus.setText(missing ? "Код со снимка не прочитан. Можно навести камеру на код крупнее."
-                : "QR_CODE".equals(format) ? "QR-код распознан. Проверьте номер и сохраните карту." : "Штрихкод распознан. Проверьте номер и сохраните карту.");
+                : "Код распознан. Проверьте номер и сохраните карту.");
         liveScan.setVisibility(missing && review ? View.VISIBLE : View.GONE);
         liveScan.setEnabled(editable);
         saveButton.setEnabled(editable);
         name.setEnabled(editable); category.setEnabled(editable);
         number.setEnabled(editable); pin.setEnabled(editable);
-        number.setHint("QR_CODE".equals(format) && separateNumber() ? "QR-код считан · номер необязателен" : "Номер на карте");
+        number.setHint(BarcodeImages.isMatrix(format) && separateNumber() ? "Код считан · номер необязателен" : "Номер на карте");
+        if (review) showCover();
+        frontPreview.setEnabled(editable);
         if (original != null) {
-            updateSide(backPreview,draftBack,original.backPhoto);
-            updateSide(frontPreview,draftFront,original.frontPhoto);
+            File back = draftBack != null ? draftBack : CardPhotos.file(this,original.backPhoto);
+            backPreview.setVisibility(back == null ? View.GONE : View.VISIBLE);
+            PhotoImages.show(backPreview,back,320);
+            for (ImageView view : new ImageView[]{backPreview,frontPreview}) {
+                ((View)view.getParent()).setMinimumHeight(dp(48));
+                ((View)view.getParent()).setEnabled(editable);
+            }
         }
     }
 

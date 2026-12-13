@@ -6,6 +6,31 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public class FlatArtworkTest {
+    @Test public void angledGlareDoesNotSplitTheLogoOfAnUnknownMerchant() {
+        int w=360, h=220;
+        int[] pixels = new int[w*h];
+        java.util.Random noise = new java.util.Random(106);
+        for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
+            double radius = Math.hypot(x-243,y-94);
+            int ink = radius>35 && radius<80 ? 0x24cab4 : 0x0a3649;
+            double t = (x+y*.4-290)/38;
+            int light = (int)Math.round(34*Math.exp(-t*t))+noise.nextInt(5);
+            pixels[y*w+x]=0xff000000|(ink+light*0x010101);
+        }
+        int base = FlatArtwork.repaint(pixels,w,h);
+        assertEquals(pixels[20], base);
+        assertEquals(base, pixels[94*w+243]);
+        assertNotEquals(base, pixels[94*w+295]);
+        assertEquals(pixels[94*w+295],pixels[94*w+188]);
+        int[] rings = {0};
+        InkContours.draw(pixels,w,h,base,new InkContours.Painter() {
+            public void begin(int color) { assertNotEquals(base,color); }
+            public void loop(int[] points,int count,int stride) { if (count>=3) rings[0]++; }
+            public void fill() {}
+        });
+        assertEquals("The ring has an outer and an inner path",2,rings[0]);
+    }
+
     @Test public void sharedShadowFlattensWithoutErasingThinType() {
         int width=240, height=144;
         int[] pixels=new int[width*height];

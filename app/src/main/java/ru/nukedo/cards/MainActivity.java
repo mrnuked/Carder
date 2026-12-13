@@ -117,6 +117,7 @@ public class MainActivity extends WalletScreen {
         heading(card.name, this::home, null);
         LinearLayout body = scrolling(false);
         if ("PHOTO".equals(card.format)) {
+            if (!card.frontPhoto.isEmpty() && !card.backPhoto.isEmpty()) cashierCover(body, card);
             showSide(body,card,false);
             if (card.backPhoto.isEmpty()) showSide(body,card,true);
             gap(body,10);
@@ -142,22 +143,22 @@ public class MainActivity extends WalletScreen {
         paper.setGravity(Gravity.CENTER);
         paper.setPadding(dp(8), dp(10), dp(8), dp(12));
         paper.setBackground(rounded(Color.WHITE, 16));
-        boolean qr = "QR_CODE".equals(card.format);
-        int codeHeight = qr ? Math.min(widthDp()-68, shortScreen() ? 175 : 256)
+        boolean square = BarcodeImages.isSquare(card.format);
+        int codeHeight = square ? Math.min(widthDp()-68, shortScreen() ? 175 : 256)
                 : shortScreen() ? 84 : 126;
         BarcodePanel code = new BarcodePanel(this, card.format, card.value);
         paper.addView(code, FULL, dp(codeHeight));
         String numberText = !card.printedNumber.isEmpty() || PrintedCardNumber.isSeparate(card.format, card.value)
                 ? card.printedNumber : card.value;
         if (!numberText.isEmpty()) {
-            TextView number = label(numberText, qr ? 16 : 22, Color.BLACK, false);
+            TextView number = label(numberText, BarcodeImages.isMatrix(card.format) ? 16 : 22, Color.BLACK, false);
             number.setGravity(Gravity.CENTER);
             number.setTypeface(android.graphics.Typeface.MONOSPACE);
             number.setTextIsSelectable(true);
             paper.addView(number, FULL, WRAP);
         }
         body.addView(paper, FULL, WRAP);
-        if (qr && shortScreen()) {
+        if (square && shortScreen()) {
             View viewport = (View) body.getParent();
             viewport.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
                 int captionAndPadding = paper.getMeasuredHeight() - code.getMeasuredHeight();

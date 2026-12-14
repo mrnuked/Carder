@@ -1,5 +1,6 @@
 package ru.nukedo.cards;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -14,7 +15,10 @@ import java.util.concurrent.TimeUnit;
 /** Decode only the resolution needed by the view, off the scrolling thread. */
 final class PhotoImages {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(2, 2, 20, TimeUnit.SECONDS,
+    // Keep ordinary photos independent and never hold two full tracing workspaces at once.
+    private static final ThreadPoolExecutor PHOTOS = new ThreadPoolExecutor(1, 1, 20, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>());
+    private static final ThreadPoolExecutor ARTWORK = new ThreadPoolExecutor(1, 1, 20, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>());
     private static final LruCache<String,Image> CACHE = new LruCache<String,Image>(12 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Image value) {
@@ -43,7 +47,7 @@ final class PhotoImages {
 
     static void clear(ImageView target) {
         Object pending = target.getTag();
-        if (pending instanceof Runnable) WORK.remove((Runnable)pending);
+        if (pending instanceof Request) ((Request)pending).worker().remove((Request)pending);
         target.setTag(null);
         target.setImageDrawable(null);
     }
@@ -53,7 +57,7 @@ final class PhotoImages {
     }
 
     static void showArtwork(ImageView target, File file, String merchant) {
-        load(target, file, 720, ClubArtwork.candidate(merchant == null ? "" : merchant));
+        load(target, file, 1600, ClubArtwork.candidate(merchant == null ? "" : merchant));
     }
 
     private static void load(ImageView target, File file, int maxEdge, int candidate) {
@@ -71,22 +75,26 @@ final class PhotoImages {
         }
         Request task = new Request(target, path, key, maxEdge, candidate);
         target.setTag(task);
-        WORK.execute(task);
+        task.worker().execute(task);
     }
 
     private static final class Request implements Runnable {
         final ImageView target;
+        final Context context;
         final String path, key;
         final int maxEdge;
         final int candidate;
 
         Request(ImageView target, String path, String key, int maxEdge, int candidate) {
             this.target = target;
+            this.context = target.getContext().getApplicationContext();
             this.path = path;
             this.key = key;
             this.maxEdge = maxEdge;
             this.candidate = candidate;
         }
+
+        ThreadPoolExecutor worker() { return candidate < 0 ? PHOTOS : ARTWORK; }
 
         @Override public void run() {
             Image image = CACHE.get(key);
@@ -104,12 +112,20 @@ final class PhotoImages {
         }
 
         private Image decode() {
+            CoverCache disk = candidate < 0 ? null
+                    : CoverCache.forPhoto(context.getFilesDir(), context.getCacheDir(), new File(path));
+            if (candidate == 0 && disk != null) {
+                VectorCover saved = disk.read(VectorCover::readFrom);
+                if (saved != null) return new Image(null,saved,0);
+            }
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(path,opts);
             if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
             opts.inSampleSize = 1;
-            while (Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize >= 2*maxEdge) opts.inSampleSize *= 2;
+            while (Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize >= 2*maxEdge ||
+                    candidate>=0 && (long)(opts.outWidth/opts.inSampleSize)*(opts.outHeight/opts.inSampleSize)>4_800_000L)
+                opts.inSampleSize *= 2;
             opts.inJustDecodeBounds = false;
             Bitmap source = BitmapFactory.decodeFile(path,opts);
             if (source == null) return null;
@@ -117,7 +133,14 @@ final class PhotoImages {
             try {
                 int edition = ClubArtwork.match(source, candidate);
                 if (edition != 0) return new Image(null,null,edition);
-                return new Image(null,FlatArtwork.trace(source,maxEdge),0);
+                // A renamed card can now match an edition. Check it before reusing a drawing.
+                if (candidate != 0 && disk != null) {
+                    VectorCover saved = disk.read(VectorCover::readFrom);
+                    if (saved != null) return new Image(null,saved,0);
+                }
+                VectorCover cover = FlatArtwork.trace(source,maxEdge);
+                if (disk != null) disk.write(cover::writeTo);
+                return new Image(null,cover,0);
             }
             finally { source.recycle(); }
         }

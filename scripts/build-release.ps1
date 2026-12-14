@@ -2,7 +2,7 @@
 param(
     [switch]$InitializeSigning,
     [switch]$Offline,
-    [string]$Version = '0.6.0',
+    [string]$Version = '0.6.1',
     [string]$GithubRepository
 )
 

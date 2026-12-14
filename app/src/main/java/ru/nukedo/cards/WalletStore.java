@@ -214,7 +214,12 @@ public final class WalletStore {
             if (ref.isEmpty()) continue;
             boolean used = false;
             for (Card c : remaining) if (ref.equals(c.frontPhoto) || ref.equals(c.backPhoto)) { used = true; break; }
-            if (!used) CardPhotos.file(context, ref).delete();
+            if (!used) {
+                File photo = CardPhotos.file(context, ref);
+                photo.delete();
+                CoverCache cover = CoverCache.forPhoto(context.getFilesDir(), context.getCacheDir(), photo);
+                if (cover != null) cover.remove();
+            }
         }
     }
 }

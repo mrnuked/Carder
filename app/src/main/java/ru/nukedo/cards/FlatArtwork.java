@@ -12,6 +12,15 @@ final class FlatArtwork {
     private static final int BINS = 32 * 32 * 32;
 
     static VectorCover trace(Bitmap photo, int limit) {
+        int edge=Math.min(limit,Math.max(photo.getWidth(),photo.getHeight()));
+        for (;;) {
+            VectorCover cover=tryTrace(photo,edge);
+            if (cover!=null) return cover;
+            edge=Math.max(240,edge*2/3);
+        }
+    }
+
+    private static VectorCover tryTrace(Bitmap photo, int limit) {
         int w = photo.getWidth(), h = photo.getHeight();
         float scale = Math.min(1f, (float)limit / Math.max(w, h));
         Bitmap sample = Bitmap.createScaledBitmap(photo, Math.max(1, Math.round(w * scale)),
@@ -21,15 +30,21 @@ final class FlatArtwork {
         sample = framed;
         w = sample.getWidth();
         h = sample.getHeight();
-        int[] pixels = new int[w * h];
-        sample.getPixels(pixels, 0, w, 0, 0, w, h);
-        if (sample != photo) sample.recycle();
-        int baseColor = repaint(pixels, w, h);
-        // Bound native path memory for photographic, unusually noisy or highly patterned fronts.
-        if (baseColor != 0 && limit > 240 && tooManyEdges(pixels,w)) {
-            return trace(photo, Math.max(240,limit*2/3));
+        try {
+            int[] pixels = new int[w * h];
+            sample.getPixels(pixels,0,w,0,0,w,h);
+            int baseColor = repaint(pixels, w, h);
+            // Retry dense prints at a smaller size after releasing all tracing buffers.
+            if (baseColor != 0 && limit > 240 && tooManyEdges(pixels,w)) return null;
+            int[] source=null;
+            if (baseColor!=0) {
+                source=new int[pixels.length];
+                sample.getPixels(source,0,w,0,0,w,h);
+            }
+            return new VectorCover(pixels,source,w,h,baseColor);
+        } finally {
+            if (sample!=photo) sample.recycle();
         }
-        return new VectorCover(pixels,w,h,baseColor);
     }
 
     private static boolean tooManyEdges(int[] pixels, int w) {
@@ -127,24 +142,38 @@ final class FlatArtwork {
             int i=y*w+x, k=labels[i];
             if (labels[i-1]==k && labels[i+1]==k && labels[i-w]==k && labels[i+w]==k) cores[k]++;
         }
+        int[] totals = new int[inks.length];
+        for (byte k : labels) totals[k]++;
         int minimum = Math.max(3, labels.length/12000);
+        // A JPEG halo can be quite long but only a pixel or two wide. Look for an
+        // interior, not just a high pixel count. Keep independent thin strokes.
+        boolean[] solid = new boolean[inks.length];
+        int count=0;
+        for (int k=0;k<inks.length;k++) {
+            solid[k] = cores[k] >= minimum && cores[k]*6 > totals[k];
+            if (solid[k]) count++;
+        }
+        if (count<2 || count==inks.length) return;
         int[] neighbors = new int[inks.length];
         for (int i=0;i<labels.length;i++) {
             int ink = labels[i];
-            if (cores[ink] >= minimum) continue;
+            if (solid[ink]) continue;
             int x = i%w, y = i/w;
             Arrays.fill(neighbors,0);
-            for (int yy=Math.max(0,y-2); yy<=Math.min(h-1,y+2); yy++)
-                for (int xx=Math.max(0,x-2); xx<=Math.min(w-1,x+2); xx++)
+            for (int yy=Math.max(0,y-3); yy<=Math.min(h-1,y+3); yy++)
+                for (int xx=Math.max(0,x-3); xx<=Math.min(w-1,x+3); xx++)
                     neighbors[labels[yy*w+xx]]++;
             int a=-1, b=-1;
             for (int j=0;j<inks.length;j++) {
-                if (cores[j]<minimum || neighbors[j]==0) continue;
+                if (!solid[j] || neighbors[j]==0) continue;
                 if (a<0 || neighbors[j]>neighbors[a]) { b=a; a=j; }
                 else if (b<0 || neighbors[j]>neighbors[b]) b=j;
             }
-            if (b>=0 && between(inks[ink],inks[a],inks[b]))
-                labels[i]=(byte)(distance(inks[ink],inks[a])<distance(inks[ink],inks[b]) ? a : b);
+            if (b<0) continue;
+            int da=distance(inks[ink],inks[a]), db=distance(inks[ink],inks[b]);
+            if (Math.min(da,db)<8800 || between(inks[ink],inks[a],inks[b]) ||
+                    totals[ink]<=8 && cores[ink]==0 && neighbors[b]>=8)
+                labels[i]=(byte)(da<db ? a : b);
         }
     }
 
@@ -193,6 +222,11 @@ final class FlatArtwork {
                     int delta = d==0 ? -1 : d==1 ? 1 : d==2 ? -w : w;
                     int q=p+delta;
                     if (q<0 || q>=w*h || seen[q] || distance(c,colors[q])>380) continue;
+                    // A soft JPEG transition can connect two distinct solid inks through a
+                    // chain of similar pixels. Permit changes in light, but not a hue drift.
+                    int dr=red(colors[q])-red(colors[start]), dg=green(colors[q])-green(colors[start]);
+                    int db=blue(colors[q])-blue(colors[start]);
+                    if (Math.max(dr,Math.max(dg,db))-Math.min(dr,Math.min(dg,db))>58) continue;
                     // Across soft, resampled print edges compare one pixel further each way.
                     boolean room = d<2 ? x>0 && x<w-1 && q%w>0 && q%w<w-1
                             : p>=w && p<w*(h-1) && q>=w && q<w*(h-1);
@@ -276,7 +310,10 @@ final class FlatArtwork {
             int outer = ink;
             for (int j=0; j<inks.length; j++) if (border[j] > border[outer]) outer = j;
             // A small high-contrast accent can be a dot or part of fine printed type.
-            if (distance(inks[ink],inks[outer]) > 22000) continue;
+            boolean fringe=false;
+            for (int j=0; j<inks.length;j++) if (border[j]!=0 && j!=outer &&
+                    (count<=3 || count<=8 && border[j]>=2 || between(inks[ink],inks[j],inks[outer]))) fringe=true;
+            if (distance(inks[ink],inks[outer]) > 22000 && !fringe) continue;
             for (int j=0; j<count; j++) labels[queue[j]] = (byte)outer;
         }
     }
@@ -329,7 +366,8 @@ final class FlatArtwork {
         }
         if (known < tiles/2 || pairs < 6) return;
         double cov = xy-sx*sy/pairs, var = xx-sx*sx/pairs, refVar = yy-sy*sy/pairs;
-        int target = percentile(distribution,known,.9f);
+        // Avoid calibrating the whole print to the brightest tiles under a reflection.
+        int target = percentile(distribution,known,.6f);
         if (var <= 0 || refVar <= 0 || cov <= 0 || cov*cov < .58*var*refVar
                 || target < percentile(distribution,known,.12f)*1.13) return;
         // The relative change of the second ink should agree with that of the background.
